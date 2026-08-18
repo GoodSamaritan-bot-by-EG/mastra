@@ -1,4 +1,5 @@
 import {
+  assertKnowledgeCeilingRaised,
   assertKnowledgeScopeWithinCeiling,
   canonicalizeKnowledgeScope,
   createKnowledgeUlid,
@@ -491,6 +492,7 @@ export class KnowledgeMongoDB extends KnowledgeStorage {
     const record = await this.#getKnowledge(input.id, true);
     if (!record) throw new KnowledgeNotFoundError('record', input.id);
     assertKnowledgeScopeWithinCeiling(record.scope, input.maxScope);
+    assertKnowledgeCeilingRaised(record.maxScope, input.maxScope);
     await (await this.#knowledge()).updateOne({ id: input.id }, { $set: { maxScope: input.maxScope ?? null } });
     return { ...record, maxScope: input.maxScope };
   }

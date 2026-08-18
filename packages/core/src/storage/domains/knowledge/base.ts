@@ -332,6 +332,15 @@ export function assertKnowledgeScopeWithinCeiling(scope: KnowledgeScope, maxScop
   }
 }
 
+export function assertKnowledgeCeilingRaised(
+  currentMaxScope: KnowledgeScopeLevel | undefined,
+  maxScope: KnowledgeScopeLevel | undefined,
+): void {
+  if (currentMaxScope && maxScope && SCOPE_ORDER[maxScope] > SCOPE_ORDER[currentMaxScope]) {
+    throw new Error(`Knowledge ceiling cannot be lowered from ${currentMaxScope} to ${maxScope}`);
+  }
+}
+
 export function parseKnowledgeWikilinks(text: string): string[] {
   const names: string[] = [];
   const seen = new Set<string>();
