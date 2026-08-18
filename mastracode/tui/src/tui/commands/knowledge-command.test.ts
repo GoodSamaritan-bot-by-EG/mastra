@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ showModalOverlay: vi.fn() }));
 
@@ -13,7 +13,20 @@ vi.mock('../components/knowledge-browser.js', () => ({
 import { handleKnowledgeCommand } from './knowledge-command.js';
 
 describe('handleKnowledgeCommand', () => {
+  afterEach(() => {
+    delete process.env.MASTRACODE_EXPERIMENTAL_SUBCONSCIOUS;
+    mocks.showModalOverlay.mockClear();
+  });
+
+  it('stays unavailable when the experimental feature is disabled', async () => {
+    const showError = vi.fn();
+    await handleKnowledgeCommand({ knowledgeInspector: {}, showError } as any);
+    expect(showError).toHaveBeenCalledWith('Unknown command: /knowledge');
+    expect(mocks.showModalOverlay).not.toHaveBeenCalled();
+  });
+
   it('shows one actionable error when the inspector is unavailable', async () => {
+    process.env.MASTRACODE_EXPERIMENTAL_SUBCONSCIOUS = '1';
     const showError = vi.fn();
     await handleKnowledgeCommand({ showError } as any);
     expect(showError).toHaveBeenCalledWith(
@@ -23,6 +36,7 @@ describe('handleKnowledgeCommand', () => {
   });
 
   it('opens the browser when the inspector is available', () => {
+    process.env.MASTRACODE_EXPERIMENTAL_SUBCONSCIOUS = '1';
     const promise = handleKnowledgeCommand({
       knowledgeInspector: {},
       showError: vi.fn(),
