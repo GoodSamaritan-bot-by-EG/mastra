@@ -1,4 +1,5 @@
 import {
+  assertKnowledgeCeilingRaised,
   assertKnowledgeScopeWithinCeiling,
   canonicalizeKnowledgeScope,
   createKnowledgeUlid,
@@ -587,6 +588,7 @@ export class KnowledgeMySQL extends KnowledgeStorage {
       const record = await this.#getKnowledge(tx, input.id, true);
       if (!record) throw new KnowledgeNotFoundError('record', input.id);
       assertKnowledgeScopeWithinCeiling(record.scope, input.maxScope);
+      assertKnowledgeCeilingRaised(record.maxScope, input.maxScope);
       await tx.execute({
         sql: `UPDATE "${TABLE_KNOWLEDGE_RECORDS}" SET maxScope=? WHERE id=?`,
         args: [input.maxScope ?? null, input.id],

@@ -10,6 +10,7 @@ export const knowledgeBrowserScenario: McE2eScenario = {
   description: 'Seed scoped knowledge and traverse scopes, nodes, relations, content, activity, and a thread switch.',
   testName: 'browses scoped Subconscious knowledge through the real TUI',
   disableMemory: false,
+  env: () => ({ MASTRACODE_EXPERIMENTAL_SUBCONSCIOUS: '1' }),
   async inProcessApp({ startMastraCodeApp }) {
     const app = await startMastraCodeApp({
       config: {
