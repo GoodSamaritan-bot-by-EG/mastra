@@ -1,5 +1,32 @@
 # @mastra/core
 
+## 1.60.0-alpha.13
+
+### Minor Changes
+
+- Added invoker-bound tool provider connections. Providers now receive the connection kind, toolkit, and live RequestContext so they can execute as the authenticated user without coupling provider identity to the Memory resource. The stored connection ID continues to select the exact provider account. ([#21783](https://github.com/mastra-ai/mastra/pull/21783))
+
+  ```typescript
+  import type { ToolProviders } from '@mastra/core/tool-provider';
+
+  const toolProviders: ToolProviders = {
+    crm: {
+      tools: {
+        CREATE_LEAD: { toolkit: 'salesforce' },
+      },
+      connections: {
+        salesforce: [
+          {
+            kind: 'invoker',
+            toolkit: 'salesforce',
+            connectionId: 'connected-account-id',
+          },
+        ],
+      },
+    },
+  };
+  ```
+
 ## 1.60.0-alpha.12
 
 ### Patch Changes

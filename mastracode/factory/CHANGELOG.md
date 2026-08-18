@@ -1,5 +1,13 @@
 # @mastra/factory
 
+## 0.8.0-alpha.14
+
+### Patch Changes
+
+- Updated dependencies [[`5740ec6`](https://github.com/mastra-ai/mastra/commit/5740ec60c760ffdfbfaa59d603d03b847c864e05)]:
+  - @mastra/core@1.60.0-alpha.13
+  - @mastra/code-sdk@1.3.0-alpha.13
+
 ## 0.8.0-alpha.13
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @mastra/react
 
+## 1.4.4-alpha.13
+
+### Patch Changes
+
+- Updated dependencies [[`5740ec6`](https://github.com/mastra-ai/mastra/commit/5740ec60c760ffdfbfaa59d603d03b847c864e05)]:
+  - @mastra/core@1.60.0-alpha.13
+  - @mastra/client-js@1.41.0-alpha.13
+
 ## 1.4.4-alpha.12
 
 ### Patch Changes
