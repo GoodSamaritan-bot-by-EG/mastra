@@ -100,6 +100,7 @@ function stubKnowledgeRoute(graph: KnowledgeGraphPayload | { status: number; mes
     http.get(`${TEST_BASE_URL}/auth/me`, () =>
       HttpResponse.json({ authenticated: true, authEnabled: true, user: { userId: 'user-1' } }),
     ),
+    http.get(`${TEST_BASE_URL}/web/config/features`, () => HttpResponse.json({ knowledge: true })),
     http.get(`${TEST_BASE_URL}/web/factory/projects`, () =>
       HttpResponse.json({ projects: [{ id: FACTORY_ID, name: 'Acme Factory' }] }),
     ),
@@ -159,10 +160,25 @@ function renderRoute(path = `/factories/${FACTORY_ID}/knowledge`) {
   const router = createMemoryRouter(createAppRoutes(), {
     initialEntries: [path],
   });
-  return renderWithProviders(<RouterProvider router={router} />);
+  return { router, ...renderWithProviders(<RouterProvider router={router} />) };
 }
 
 describe('KnowledgePage', () => {
+  it('redirects direct knowledge links when the server-side feature is disabled', async () => {
+    server.use(
+      http.get(`${TEST_BASE_URL}/auth/me`, () =>
+        HttpResponse.json({ authenticated: true, authEnabled: true, user: { userId: 'user-1' } }),
+      ),
+      http.get(`${TEST_BASE_URL}/web/factory/projects`, () =>
+        HttpResponse.json({ projects: [{ id: FACTORY_ID, name: 'Acme Factory' }] }),
+      ),
+    );
+
+    const { router } = renderRoute();
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/factories/${FACTORY_ID}/overview`));
+  });
+
   it('renders graph nodes from the endpoint payload', async () => {
     stubKnowledgeRoute();
     renderRoute();

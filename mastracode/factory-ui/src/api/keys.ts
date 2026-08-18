@@ -16,6 +16,7 @@
 export const INITIAL_THREAD_MESSAGE_LIMIT = 100;
 
 export const queryKeys = {
+  serverFeatures: () => ['server-features'] as const,
   factoryAuth: () => ['factory-auth'] as const,
   factories: () => ['factories'] as const,
   persistedFactories: () => ['factories', 'persisted'] as const,

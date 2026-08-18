@@ -79,6 +79,7 @@ export interface FactoryApiRoutesDeps {
   integrations?: IntegrationRegistration[];
   intakeReady: boolean;
   factoryReady: boolean;
+  knowledgeEnabled: boolean;
   /** Resolved Factory rule set, threaded from the host (no service locator). */
   rules: FactoryRules;
   factoryTransitionService?: FactoryTransitionService;
@@ -417,6 +418,7 @@ export function assembleFactoryApiRoutes(deps: FactoryApiRoutesDeps): ApiRoute[]
       modelPacks: deps.domains.modelPacks,
       memorySettings: deps.domains.memorySettings,
       customProviders: deps.domains.customProviders,
+      features: { knowledge: deps.knowledgeEnabled },
       onCredentialsChanged: invalidateTenantCredentialSnapshots,
       onCustomProvidersChanged: invalidateCustomProvidersSnapshots,
     }).routes(),
@@ -446,7 +448,7 @@ export function assembleFactoryApiRoutes(deps: FactoryApiRoutesDeps): ApiRoute[]
           ),
         }).routes()
       : []),
-    ...(deps.factoryReady
+    ...(deps.factoryReady && deps.knowledgeEnabled
       ? new KnowledgeRoutes({
           auth: deps.auth,
           projects: deps.domains.projects,
