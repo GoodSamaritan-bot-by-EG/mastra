@@ -88,9 +88,9 @@ export class MastraGateway extends MastraModelGateway {
         apiKey: 'oauth-gateway-placeholder',
         baseURL,
         headers: {
-          'User-Agent': MASTRA_USER_AGENT,
-          [GATEWAY_AUTH_HEADER]: `Bearer ${apiKey}`,
           ...headers,
+          'User-Agent': MASTRA_USER_AGENT,
+          [GATEWAY_AUTH_HEADER]: `Bearer ${apiKey}`
         },
         fetch: this.config.customFetch as any,
       })(modelId) as unknown as GatewayLanguageModel;
@@ -102,9 +102,9 @@ export class MastraGateway extends MastraModelGateway {
         apiKey: 'oauth-gateway-placeholder',
         baseURL,
         headers: {
-          'User-Agent': MASTRA_USER_AGENT,
-          [GATEWAY_AUTH_HEADER]: `Bearer ${apiKey}`,
           ...headers,
+          'User-Agent': MASTRA_USER_AGENT,
+          [GATEWAY_AUTH_HEADER]: `Bearer ${apiKey}`
         },
         fetch: this.config.customFetch,
       }).chat(fullModelId) as unknown as GatewayLanguageModel;
