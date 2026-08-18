@@ -40,6 +40,80 @@ describe('InMemoryKnowledgeStorage', () => {
     expect(await store.listNodes({ scope: thread, hasContent: false })).toEqual([]);
   });
 
+  it('rolls back node and record mutations when mention resolution fails', async () => {
+    const store = createStore();
+    const parent = await store.createNode({ name: 'Parent', kind: 'topic', scope: resource });
+    const originalOutbox = await store.listSemanticOutbox();
+
+    await expect(
+      store.createNode({
+        id: 'failed-node',
+        name: 'Failed',
+        kind: 'topic',
+        content: 'Links to [[Nested]]',
+        scope: resource,
+        resolutionScope: [],
+      }),
+    ).rejects.toThrow('cannot be empty');
+    expect(await store.getNode('failed-node')).toBeNull();
+    expect(await store.resolveNode({ name: 'Nested', scope: resource })).toBeNull();
+
+    await expect(
+      store.updateNode({
+        id: parent.id,
+        version: parent.version,
+        content: 'Links to [[Nested]]',
+        resolutionScope: [],
+      }),
+    ).rejects.toThrow('cannot be empty');
+    expect(await store.getNode(parent.id)).toEqual(parent);
+
+    await expect(
+      store.appendKnowledge({
+        id: 'failed-record',
+        node: parent,
+        text: 'Links to [[Nested]]',
+        scope: resource,
+        sourceThreadId: 't1',
+        resolutionScope: [],
+        defaultScope: resource,
+      }),
+    ).rejects.toThrow('cannot be empty');
+    expect(await store.getKnowledge({ id: 'failed-record' })).toBeNull();
+    expect(await store.getNode(parent.id)).toEqual(parent);
+    expect(await store.listSemanticOutbox()).toEqual(originalOutbox);
+  });
+
+  it('clones mutable search and semantic outbox values at the storage boundary', async () => {
+    const store = createStore();
+    await store.createNode({ name: 'Clone me', kind: 'topic', scope: resource });
+    const searchResult = (await store.search({ query: 'clone', scope: resource }))[0]!;
+    searchResult.scope.push('thread:mutated');
+    expect((await store.search({ query: 'clone', scope: resource }))[0]?.scope).toEqual(resource);
+
+    const now = new Date('2026-08-20T00:00:00.000Z');
+    const [claimed] = await store.claimSemanticOutbox({ workerId: 'worker', now, limit: 1 });
+    now.setUTCFullYear(2030);
+    claimed!.scope.push('thread:mutated');
+    claimed!.claimedAt!.setUTCFullYear(2030);
+
+    const [stored] = await store.listSemanticOutbox({ status: 'processing' });
+    expect(stored).toEqual(
+      expect.objectContaining({
+        documentType: 'node',
+        scope: resource,
+        claimedAt: new Date('2026-08-20T00:00:00.000Z'),
+      }),
+    );
+
+    const retryAt = new Date('2026-08-21T00:00:00.000Z');
+    await store.releaseSemanticOutbox({ ids: [claimed!.id], workerId: 'worker', retryAt });
+    retryAt.setUTCFullYear(2030);
+    expect((await store.listSemanticOutbox({ status: 'pending' }))[0]?.availableAt).toEqual(
+      new Date('2026-08-21T00:00:00.000Z'),
+    );
+  });
+
   it('resolves names from narrow to broad scope without crossing siblings', async () => {
     const store = createStore();
     const broad = await store.createNode({ name: 'Jane', kind: 'person', scope: org });
@@ -191,10 +265,10 @@ describe('InMemoryKnowledgeStorage', () => {
 
     await expect(store.rescopeKnowledge({ id: record.id, scope: org })).rejects.toThrow('ceiling');
     await store.raiseKnowledgeCeiling({ id: record.id, maxScope: 'org' });
+    await expect(store.raiseKnowledgeCeiling({ id: record.id, maxScope: 'resource' })).rejects.toThrow('lowered');
     await expect(store.rescopeKnowledge({ id: record.id, scope: org })).resolves.toEqual(
       expect.objectContaining({ scope: org }),
     );
-    await expect(store.raiseKnowledgeCeiling({ id: record.id, maxScope: 'resource' })).rejects.toThrow('ceiling');
 
     await store.advanceCurationCursor({ sourceThreadId: 't1', agent: 'curate', lastKnowledgeId: record.id });
     await expect(
