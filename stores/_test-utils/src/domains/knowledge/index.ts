@@ -204,8 +204,8 @@ export function createKnowledgeStorageTests(createStore: () => Promise<Knowledge
       });
       await expect(store.rescopeKnowledge({ id: record.id, scope: ['org:acme'] })).rejects.toThrow('ceiling');
       await store.raiseKnowledgeCeiling({ id: record.id, maxScope: 'org' });
+      await expect(store.raiseKnowledgeCeiling({ id: record.id, maxScope: 'resource' })).rejects.toThrow('lowered');
       await store.rescopeKnowledge({ id: record.id, scope: ['org:acme'] });
-      await expect(store.raiseKnowledgeCeiling({ id: record.id, maxScope: 'resource' })).rejects.toThrow('ceiling');
     });
 
     it('serializes semantic work for successive versions of the same document', async () => {
