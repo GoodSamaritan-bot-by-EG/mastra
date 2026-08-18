@@ -1,9 +1,14 @@
 import { KnowledgeBrowserComponent } from '../components/knowledge-browser.js';
 import { showModalOverlay } from '../overlay.js';
+import { isSubconsciousEnabled } from '../utils/experimental-features.js';
 import type { SlashCommandContext } from './types.js';
 
 // TODO: Add public documentation before this experimental browser is announced.
 export async function handleKnowledgeCommand(ctx: SlashCommandContext): Promise<void> {
+  if (!isSubconsciousEnabled()) {
+    ctx.showError('Unknown command: /knowledge');
+    return;
+  }
   if (!ctx.knowledgeInspector) {
     ctx.showError('Knowledge inspection is unavailable. Enable MastraCode memory with a knowledge-capable store.');
     return;
