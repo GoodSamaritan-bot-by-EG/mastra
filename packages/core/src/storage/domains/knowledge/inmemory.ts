@@ -1,5 +1,6 @@
 import type { InMemoryDB } from '../inmemory-db';
 import {
+  assertKnowledgeCeilingRaised,
   assertKnowledgeScopeWithinCeiling,
   canonicalizeKnowledgeScope,
   createKnowledgeUlid,
@@ -58,6 +59,17 @@ function cloneRecord(record: KnowledgeRecord): KnowledgeRecord {
   };
 }
 
+function cloneSemanticOutboxEntry(entry: KnowledgeSemanticOutboxEntry): KnowledgeSemanticOutboxEntry {
+  return {
+    ...entry,
+    scope: [...entry.scope],
+    availableAt: new Date(entry.availableAt),
+    createdAt: new Date(entry.createdAt),
+    claimedAt: entry.claimedAt ? new Date(entry.claimedAt) : undefined,
+    completedAt: entry.completedAt ? new Date(entry.completedAt) : undefined,
+  };
+}
+
 function recordKey(name: string, scope: KnowledgeScope): string {
   return `${knowledgeScopeKey(scope)}\u0000${name.trim().toLocaleLowerCase()}`;
 }
@@ -82,6 +94,10 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
   }
 
   async createNode(input: CreateKnowledgeNodeInput): Promise<KnowledgeNode> {
+    return this.#runAtomicMutation(() => this.#createNode(input));
+  }
+
+  #createNode(input: CreateKnowledgeNodeInput): KnowledgeNode {
     const scope = canonicalizeKnowledgeScope(input.scope);
     const key = recordKey(input.name, scope);
     const existingId = this.#db.knowledgeNodeKeys.get(key);
@@ -108,7 +124,7 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
     if (this.#db.knowledgeNodes.has(node.id)) throw new Error(`Knowledge node already exists: ${node.id}`);
     this.#db.knowledgeNodes.set(node.id, node);
     this.#db.knowledgeNodeKeys.set(key, node.id);
-    await this.#replaceMentions('node', node.id, node.content ?? '', input.resolutionScope ?? scope, scope);
+    this.#replaceMentions('node', node.id, node.content ?? '', input.resolutionScope ?? scope, scope);
     this.#recordActivity('node-created', 'node', node.id, scope);
     this.#enqueue('node', node.id, 'upsert', node.version, scope);
     return cloneNode(node);
@@ -126,10 +142,15 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
     return node ? cloneNode(node) : null;
   }
 
-  async resolveNode({ name, scope }: { name: string; scope: KnowledgeScope }): Promise<KnowledgeNode | null> {
+  async resolveNode(input: { name: string; scope: KnowledgeScope }): Promise<KnowledgeNode | null> {
+    return this.#resolveNode(input);
+  }
+
+  #resolveNode({ name, scope }: { name: string; scope: KnowledgeScope }): KnowledgeNode | null {
     const canonical = canonicalizeKnowledgeScope(scope);
     for (let length = canonical.length; length > 0; length--) {
-      const node = await this.getNodeByName({ name, scope: canonical.slice(0, length) });
+      const id = this.#db.knowledgeNodeKeys.get(recordKey(name, canonical.slice(0, length)));
+      const node = id ? this.#db.knowledgeNodes.get(id) : undefined;
       if (node) {
         const terminal = this.#resolveTerminalNode(node.id)!;
         if (isKnowledgeScopeVisible(terminal.scope, canonical)) return cloneNode(terminal);
@@ -172,6 +193,10 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
   }
 
   async updateNode(input: UpdateKnowledgeNodeInput): Promise<KnowledgeNode> {
+    return this.#runAtomicMutation(() => this.#updateNode(input));
+  }
+
+  #updateNode(input: UpdateKnowledgeNodeInput): KnowledgeNode {
     const existing = this.#db.knowledgeNodes.get(input.id);
     if (!existing) throw new KnowledgeNotFoundError('node', input.id);
     if (existing.version !== input.version) throw new KnowledgeConflictError(input.id);
@@ -199,7 +224,7 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
     }
     this.#db.knowledgeNodes.set(input.id, updated);
     if (input.content !== undefined || input.name !== undefined || input.scope !== undefined) {
-      await this.#replaceMentions('node', input.id, updated.content ?? '', input.resolutionScope ?? scope, scope);
+      this.#replaceMentions('node', input.id, updated.content ?? '', input.resolutionScope ?? scope, scope);
     }
     this.#recordActivity('node-updated', 'node', input.id, scope);
     const scopeChanged = knowledgeScopeKey(existing.scope) !== knowledgeScopeKey(scope);
@@ -272,6 +297,10 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
   }
 
   async appendKnowledge(input: AppendKnowledgeInput): Promise<KnowledgeRecord> {
+    return this.#runAtomicMutation(() => this.#appendKnowledge(input));
+  }
+
+  #appendKnowledge(input: AppendKnowledgeInput): KnowledgeRecord {
     const node = nodeReferenceId(input.node);
     const parent = this.#resolveTerminalNode(node);
     if (!parent) throw new KnowledgeNotFoundError('node', node);
@@ -289,7 +318,7 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
     };
     if (this.#db.knowledgeRecords.has(record.id)) throw new Error(`Knowledge already exists: ${record.id}`);
     this.#db.knowledgeRecords.set(record.id, record);
-    await this.#replaceMentions('record', record.id, record.text, input.resolutionScope, input.defaultScope);
+    this.#replaceMentions('record', record.id, record.text, input.resolutionScope, input.defaultScope);
     parent.updatedAt = new Date();
     this.#recordActivity('record-created', 'record', record.id, scope, input.sourceThreadId);
     this.#enqueue('record', record.id, 'upsert', record.id, scope);
@@ -369,6 +398,7 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
     const record = this.#db.knowledgeRecords.get(id);
     if (!record) throw new KnowledgeNotFoundError('record', id);
     assertKnowledgeScopeWithinCeiling(record.scope, maxScope);
+    assertKnowledgeCeilingRaised(record.maxScope, maxScope);
     const updated = { ...record, maxScope };
     this.#db.knowledgeRecords.set(id, updated);
     return cloneRecord(updated);
@@ -391,7 +421,7 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
           recordId: node.id,
           name: node.name,
           text: node.content ? `${node.name}\n${node.content}` : node.name,
-          scope: node.scope,
+          scope: [...node.scope],
         });
       }
     }
@@ -411,7 +441,7 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
         recordId: parent.id,
         name: parent.name,
         text: record.text,
-        scope: record.scope,
+        scope: [...record.scope],
       });
     }
     return results.slice(0, input.limit ?? 20);
@@ -463,11 +493,11 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
       .filter(entry => !queryScope || isKnowledgeScopeVisible(entry.scope, queryScope))
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
       .slice(0, input.limit ?? 100)
-      .map(entry => ({ ...entry, scope: [...entry.scope] }));
+      .map(cloneSemanticOutboxEntry);
   }
 
   async claimSemanticOutbox(input: ClaimKnowledgeSemanticOutboxInput): Promise<KnowledgeSemanticOutboxEntry[]> {
-    const now = input.now ?? new Date();
+    const now = input.now ? new Date(input.now) : new Date();
     const timeout = input.claimTimeoutMs ?? 60_000;
     const queryScope = input.scope ? canonicalizeKnowledgeScope(input.scope) : undefined;
     const claimed = [...this.#db.knowledgeSemanticOutbox.values()]
@@ -496,7 +526,7 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
       entry.claimedBy = input.workerId;
       entry.attempts += 1;
     }
-    return claimed.map(entry => ({ ...entry, scope: [...entry.scope] }));
+    return claimed.map(cloneSemanticOutboxEntry);
   }
 
   async completeSemanticOutbox({ ids, workerId }: { ids: string[]; workerId: string }): Promise<void> {
@@ -523,10 +553,47 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
       const entry = this.#db.knowledgeSemanticOutbox.get(id);
       if (entry?.status === 'processing' && entry.claimedBy === workerId) {
         entry.status = 'pending';
-        entry.availableAt = retryAt ?? new Date();
+        entry.availableAt = retryAt ? new Date(retryAt) : new Date();
         entry.claimedAt = undefined;
         entry.claimedBy = undefined;
       }
+    }
+  }
+
+  #runAtomicMutation<T>(mutation: () => T): T {
+    const snapshot = {
+      nodes: new Map([...this.#db.knowledgeNodes].map(([id, node]) => [id, cloneNode(node)])),
+      nodeKeys: new Map(this.#db.knowledgeNodeKeys),
+      records: new Map([...this.#db.knowledgeRecords].map(([id, record]) => [id, cloneRecord(record)])),
+      mentions: new Map([...this.#db.knowledgeMentions].map(([key, mentions]) => [key, new Set(mentions)])),
+      activity: this.#db.knowledgeActivity.map(event => ({
+        ...event,
+        scope: [...event.scope],
+        createdAt: new Date(event.createdAt),
+      })),
+      outbox: new Map(
+        [...this.#db.knowledgeSemanticOutbox].map(([id, entry]) => [id, cloneSemanticOutboxEntry(entry)]),
+      ),
+      idempotency: new Map(this.#db.knowledgeSemanticIdempotency),
+    };
+
+    try {
+      return mutation();
+    } catch (error) {
+      this.#db.knowledgeNodes.clear();
+      snapshot.nodes.forEach((node, id) => this.#db.knowledgeNodes.set(id, node));
+      this.#db.knowledgeNodeKeys.clear();
+      snapshot.nodeKeys.forEach((id, key) => this.#db.knowledgeNodeKeys.set(key, id));
+      this.#db.knowledgeRecords.clear();
+      snapshot.records.forEach((record, id) => this.#db.knowledgeRecords.set(id, record));
+      this.#db.knowledgeMentions.clear();
+      snapshot.mentions.forEach((mentions, key) => this.#db.knowledgeMentions.set(key, mentions));
+      this.#db.knowledgeActivity.splice(0, this.#db.knowledgeActivity.length, ...snapshot.activity);
+      this.#db.knowledgeSemanticOutbox.clear();
+      snapshot.outbox.forEach((entry, id) => this.#db.knowledgeSemanticOutbox.set(id, entry));
+      this.#db.knowledgeSemanticIdempotency.clear();
+      snapshot.idempotency.forEach((id, key) => this.#db.knowledgeSemanticIdempotency.set(key, id));
+      throw error;
     }
   }
 
@@ -541,17 +608,17 @@ export class InMemoryKnowledgeStorage extends KnowledgeStorage {
     return node ?? null;
   }
 
-  async #replaceMentions(
+  #replaceMentions(
     sourceType: KnowledgeMention['sourceType'],
     sourceId: string,
     text: string,
     resolutionScope: KnowledgeScope,
     defaultScope: KnowledgeScope,
-  ): Promise<void> {
+  ): void {
     const mentions = new Set<string>();
     for (const name of parseKnowledgeWikilinks(text)) {
-      let node = await this.resolveNode({ name, scope: resolutionScope });
-      node ??= await this.createNode({ name, kind: 'node', scope: defaultScope });
+      let node = this.#resolveNode({ name, scope: resolutionScope });
+      node ??= this.#createNode({ name, kind: 'node', scope: defaultScope });
       mentions.add(node.id);
     }
     this.#db.knowledgeMentions.set(`${sourceType}:${sourceId}`, mentions);
